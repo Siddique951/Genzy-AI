@@ -11,6 +11,7 @@ const AI = new OpenAI({
     apiKey: process.env.GEMINI_API_KEY,
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/"
 });
+const AI_MODEL = "gemini-4-hydrogen";
 
 // Article Generation
 export const generateArticle = async (req, res) => {
@@ -35,7 +36,7 @@ export const generateArticle = async (req, res) => {
         }
 
         const response = await AI.chat.completions.create({
-            model: "gemini-2.0-flash",
+            model: AI_MODEL,
             messages: [{
                 role: "user",
                 content: prompt,
@@ -90,7 +91,7 @@ export const generateBlogTitle = async (req, res) => {
         }
 
         const response = await AI.chat.completions.create({
-            model: "gemini-2.0-flash",
+            model: AI_MODEL,
             messages: [{
                 role: "user",
                 content: prompt,
@@ -370,16 +371,30 @@ Resume Text:
 ${pdfText}
 `;
         const response = await AI.chat.completions.create({
-            model: "gemini-2.0-flash",
+            model: AI_MODEL,
             messages: [{
                 role: "user",
                 content: prompt,
             }],
+            reasoning_effort: "low",
             temperature: 0.7,
-            max_tokens: 1000,
+            max_tokens: 4000,
         });
 
-        const content = response.choices[0].message.content;
+        const choice = response.choices?.[0];
+        const responseContent = choice?.message?.content;
+        const content = typeof responseContent === "string" ? responseContent.trim() : "";
+
+        if (!content) {
+            console.error("Gemini returned an empty resume review:", {
+                finishReason: choice?.finish_reason,
+                refusal: choice?.message?.refusal,
+            });
+            return res.status(502).json({
+                success: false,
+                message: "Gemini returned an empty review. Please try again.",
+            });
+        }
 
         await sql`
             INSERT INTO creations (user_id, prompt, content, type)
@@ -389,7 +404,15 @@ ${pdfText}
         res.json({ success: true, content });
 
     } catch (error) {
-        console.log("Resume Review Error:", error.message);
-        res.json({ success: false, message: error.message });
+        const message = error.error?.message || error.message;
+        console.error("Resume Review Error:", {
+            status: error.status,
+            code: error.code,
+            message,
+        });
+        res.status(500).json({
+            success: false,
+            message: error.status ? `Gemini API error (${error.status}): ${message}` : message,
+        });
     }
 };
